@@ -432,6 +432,16 @@ L2A_Table19[] ={
     {ZIP_TOKEN(TID_LEX_Key),	ACTION_SHIFT},
     {ZIP_TOKEN(TID_LEX_String),	ACTION_SHIFT}},
 L2A_Table20[] ={
+    {',',	ACTION_REDUCE_MIN + 29},
+    {'-',	ACTION_SHIFT},
+    {']',	ACTION_REDUCE_MIN + 29}},
+L2A_Table21[] ={
+    {',',	ACTION_SHIFT},
+    {']',	ACTION_REDUCE_MIN + 23}},
+L2A_Table22[] ={
+    {',',	ACTION_SHIFT},
+    {']',	ACTION_REDUCE_MIN + 24}},
+L2A_Table23[] ={
     {']',	ACTION_REDUCE_MIN + 21},
     {'^',	ACTION_SHIFT},
     {ZIP_TOKEN(TID_LEX_Charset),	ACTION_SHIFT},
@@ -439,23 +449,13 @@ L2A_Table20[] ={
     {ZIP_TOKEN(TID_LEX_Key),	ACTION_SHIFT},
     {ZIP_TOKEN(TID_LEX_Num),	ACTION_SHIFT},
     {ZIP_TOKEN(TID_LEX_String),	ACTION_SHIFT}},
-L2A_Table21[] ={
+L2A_Table24[] ={
     {']',	ACTION_REDUCE_MIN + 22},
     {ZIP_TOKEN(TID_LEX_Charset),	ACTION_SHIFT},
     {ZIP_TOKEN(TID_LEX_Id),	ACTION_SHIFT},
     {ZIP_TOKEN(TID_LEX_Key),	ACTION_SHIFT},
     {ZIP_TOKEN(TID_LEX_Num),	ACTION_SHIFT},
-    {ZIP_TOKEN(TID_LEX_String),	ACTION_SHIFT}},
-L2A_Table22[] ={
-    {',',	ACTION_REDUCE_MIN + 29},
-    {'-',	ACTION_SHIFT},
-    {']',	ACTION_REDUCE_MIN + 29}},
-L2A_Table23[] ={
-    {',',	ACTION_SHIFT},
-    {']',	ACTION_REDUCE_MIN + 23}},
-L2A_Table24[] ={
-    {',',	ACTION_SHIFT},
-    {']',	ACTION_REDUCE_MIN + 24}};
+    {ZIP_TOKEN(TID_LEX_String),	ACTION_SHIFT}};
 
 constinit const bux::U_K2V<uint8_t,uint8_t> mapActionPtr[125] ={
     L2A_Table0,	// 0
@@ -483,7 +483,7 @@ constinit const bux::U_K2V<uint8_t,uint8_t> mapActionPtr[125] ={
     findPrime2_0_9,	// 22
     findPrime2_0_9,	// 23
     findPrime7_0_6,	// 24
-    L2A_Table20,	// 25
+    L2A_Table23,	// 25
     findPrime7_0_6,	// 26
     findPrime0_0_13,	// 27
     findPrime0_0_13,	// 28
@@ -494,7 +494,7 @@ constinit const bux::U_K2V<uint8_t,uint8_t> mapActionPtr[125] ={
     findPrime2_0_2,	// 33
     findPrime2_0_9,	// 34
     findPrime7_0_6,	// 35
-    L2A_Table20,	// 36
+    L2A_Table23,	// 36
     findPrime7_0_6,	// 37
     findPrime5_0_11,	// 38
     findPrime5_0_11,	// 39
@@ -502,16 +502,16 @@ constinit const bux::U_K2V<uint8_t,uint8_t> mapActionPtr[125] ={
     findPrime8_0_2,	// 41
     L2A_Table16,	// 42
     L2A_Table12,	// 43
-    L2A_Table21,	// 44
+    L2A_Table24,	// 44
     findPrime11_0_2,	// 45
     findPrime11_0_2,	// 46
-    L2A_Table22,	// 47
+    L2A_Table20,	// 47
     findPrime11_0_2,	// 48
     findPrime11_0_2,	// 49
     isKey<']'>,	// 50
-    L2A_Table23,	// 51
+    L2A_Table21,	// 51
     findPrime7_0_6,	// 52
-    L2A_Table20,	// 53
+    L2A_Table23,	// 53
     findPrime7_0_6,	// 54
     findPrime6_0_11,	// 55
     findPrime6_0_11,	// 56
@@ -535,7 +535,7 @@ constinit const bux::U_K2V<uint8_t,uint8_t> mapActionPtr[125] ={
     findPrime5_0_11,	// 74
     findPrime5_0_11,	// 75
     findPrime5_0_11,	// 76
-    L2A_Table24,	// 77
+    L2A_Table22,	// 77
     isKey<ZIP_TOKEN(TID_LEX_Key)>,	// 78
     findPrime0_0_13,	// 79
     findPrime12_1_5,	// 80
