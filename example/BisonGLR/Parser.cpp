@@ -91,55 +91,55 @@ int findPrime6_0_2	(uint8_t key)	{ return findKey(alphaPrime6,2,key); }
 
 constinit const bux::C_KVPair<uint8_t,uint8_t>
 L2A_Table0[] ={
-    {')',	ACTION_REDUCE_MIN + 6},
-    {'*',	ACTION_SHIFT},
-    {'+',	ACTION_REDUCE_MIN + 6},
-    {'-',	ACTION_REDUCE_MIN + 6},
-    {'/',	ACTION_SHIFT}},
-L2A_Table1[] ={
-    {')',	ACTION_REDUCE_MIN + 7},
-    {'*',	ACTION_SHIFT},
-    {'+',	ACTION_REDUCE_MIN + 7},
-    {'-',	ACTION_REDUCE_MIN + 7},
-    {'/',	ACTION_SHIFT}},
-L2A_Table2[] ={
-    {'*',	ACTION_SHIFT},
-    {'+',	ACTION_REDUCE_MIN + 6},
-    {'-',	ACTION_REDUCE_MIN + 6},
-    {'/',	ACTION_SHIFT},
-    {';',	ACTION_REDUCE_MIN + 6}},
-L2A_Table3[] ={
-    {'*',	ACTION_SHIFT},
-    {'+',	ACTION_REDUCE_MIN + 6},
-    {'-',	ACTION_REDUCE_MIN + 6},
-    {'/',	ACTION_SHIFT},
-    {ZIP_TOKEN(TID_LITERAL_2e2e),	ACTION_REDUCE_MIN + 6}},
-L2A_Table4[] ={
-    {'*',	ACTION_SHIFT},
-    {'+',	ACTION_REDUCE_MIN + 7},
-    {'-',	ACTION_REDUCE_MIN + 7},
-    {'/',	ACTION_SHIFT},
-    {';',	ACTION_REDUCE_MIN + 7}},
-L2A_Table5[] ={
-    {'*',	ACTION_SHIFT},
-    {'+',	ACTION_REDUCE_MIN + 7},
-    {'-',	ACTION_REDUCE_MIN + 7},
-    {'/',	ACTION_SHIFT},
-    {ZIP_TOKEN(TID_LITERAL_2e2e),	ACTION_REDUCE_MIN + 7}},
-L2A_Table6[] ={
-    {'*',	ACTION_SHIFT},
-    {'+',	ACTION_SHIFT},
-    {'-',	ACTION_SHIFT},
-    {'/',	ACTION_SHIFT},
-    {';',	ACTION_REDUCE_MIN + 2}},
-L2A_Table7[] ={
     {')',	ACTION_REDUCE_MIN + 3},
     {')',	ACTION_REDUCE_MIN + 10},
     {'*',	ACTION_REDUCE_MIN + 10},
     {'+',	ACTION_REDUCE_MIN + 10},
     {',',	ACTION_REDUCE_MIN + 3},
     {'-',	ACTION_REDUCE_MIN + 10},
-    {'/',	ACTION_REDUCE_MIN + 10}};
+    {'/',	ACTION_REDUCE_MIN + 10}},
+L2A_Table1[] ={
+    {')',	ACTION_REDUCE_MIN + 6},
+    {'*',	ACTION_SHIFT},
+    {'+',	ACTION_REDUCE_MIN + 6},
+    {'-',	ACTION_REDUCE_MIN + 6},
+    {'/',	ACTION_SHIFT}},
+L2A_Table2[] ={
+    {')',	ACTION_REDUCE_MIN + 7},
+    {'*',	ACTION_SHIFT},
+    {'+',	ACTION_REDUCE_MIN + 7},
+    {'-',	ACTION_REDUCE_MIN + 7},
+    {'/',	ACTION_SHIFT}},
+L2A_Table3[] ={
+    {'*',	ACTION_SHIFT},
+    {'+',	ACTION_REDUCE_MIN + 6},
+    {'-',	ACTION_REDUCE_MIN + 6},
+    {'/',	ACTION_SHIFT},
+    {';',	ACTION_REDUCE_MIN + 6}},
+L2A_Table4[] ={
+    {'*',	ACTION_SHIFT},
+    {'+',	ACTION_REDUCE_MIN + 6},
+    {'-',	ACTION_REDUCE_MIN + 6},
+    {'/',	ACTION_SHIFT},
+    {ZIP_TOKEN(TID_LITERAL_2e2e),	ACTION_REDUCE_MIN + 6}},
+L2A_Table5[] ={
+    {'*',	ACTION_SHIFT},
+    {'+',	ACTION_REDUCE_MIN + 7},
+    {'-',	ACTION_REDUCE_MIN + 7},
+    {'/',	ACTION_SHIFT},
+    {';',	ACTION_REDUCE_MIN + 7}},
+L2A_Table6[] ={
+    {'*',	ACTION_SHIFT},
+    {'+',	ACTION_REDUCE_MIN + 7},
+    {'-',	ACTION_REDUCE_MIN + 7},
+    {'/',	ACTION_SHIFT},
+    {ZIP_TOKEN(TID_LITERAL_2e2e),	ACTION_REDUCE_MIN + 7}},
+L2A_Table7[] ={
+    {'*',	ACTION_SHIFT},
+    {'+',	ACTION_SHIFT},
+    {'-',	ACTION_SHIFT},
+    {'/',	ACTION_SHIFT},
+    {';',	ACTION_REDUCE_MIN + 2}};
 
 constinit const bux::U_K2V<uint8_t,uint8_t> mapActionPtr[52] ={
     isKey<ZIP_TOKEN(TID_KEYWORD_type)>,	// 0
@@ -152,7 +152,7 @@ constinit const bux::U_K2V<uint8_t,uint8_t> mapActionPtr[52] ={
     findPrime5_0_5,	// 7
     isKey<';'>,	// 8
     findPrime0_0_2,	// 9
-    L2A_Table7,	// 10
+    L2A_Table0,	// 10
     findPrime2_0_5,	// 11
     findPrime3_0_2,	// 12
     findPrime0_0_2,	// 13
@@ -172,16 +172,16 @@ constinit const bux::U_K2V<uint8_t,uint8_t> mapActionPtr[52] ={
     isKey<ZIP_TOKEN(TID_LEX_Id)>,	// 27
     findPrime0_0_2,	// 28
     findPrime5_0_5,	// 29
-    L2A_Table3,	// 30
-    L2A_Table5,	// 31
+    L2A_Table4,	// 30
+    L2A_Table6,	// 31
     findPrime5_0_5,	// 32
     findPrime0_0_2,	// 33
     findPrime4_0_5,	// 34
-    L2A_Table6,	// 35
+    L2A_Table7,	// 35
     findPrime2_0_5,	// 36
     findPrime2_0_5,	// 37
-    L2A_Table0,	// 38
-    L2A_Table1,	// 39
+    L2A_Table1,	// 38
+    L2A_Table2,	// 39
     findPrime2_0_5,	// 40
     findPrime3_0_2,	// 41
     findPrime2_0_5,	// 42
@@ -191,8 +191,8 @@ constinit const bux::U_K2V<uint8_t,uint8_t> mapActionPtr[52] ={
     findPrime0_0_2,	// 46
     findPrime4_0_5,	// 47
     findPrime4_0_5,	// 48
-    L2A_Table2,	// 49
-    L2A_Table4,	// 50
+    L2A_Table3,	// 49
+    L2A_Table5,	// 50
     findPrime4_0_5};	// 51
 
 constinit const int8_t mapActionSizeEx[52] ={
