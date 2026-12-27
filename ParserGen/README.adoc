@@ -24,14 +24,14 @@ toc::[]
 .Output of `parsergen -h`
 [source,bash]
 ----
-USAGE: parsergen <Grammar> <Filename> <TokensOutput> [-I ARG] [-a] [--with-bom] [-h]
+UUSAGE: parsergen <Grammar> <Filename> <TokensOutput> [-I ARG] [-a] [--with-bom] [-h]
 
 DESCRIPTION:
-  LR(1)/GLR-Parser Generator command line tool v1.7.4
+  LR(1)/GLR-Parser Generator command line tool v1.8.0
 
   Where:
-  1. <Grammar> is a grammar definition file.
-  2. Generated C++ source files are named as:
+  1. <Grammar> is a grammar definition file containing translation rules (BNF [[semantic rules]]).
+  2. Generated parser is saved across 3 C++ files:
      <Filename>IdDef.h - Lexical token enumerations
      <Filename>.h      - Header of parser class
      <Filename>.cpp    - Implementation of parser class
@@ -39,13 +39,13 @@ DESCRIPTION:
 
 VALID FLAGS:
   -I, --include-dir ARG
-	Search path of #include directive within <Grammar>
+	    Search path of #include directive within <Grammar>
   -a, --yes-to-all
-	Quietly overwrite all existing output files
+	    Quietly overwrite all existing output files
   --with-bom
-	Prefix BOM to all output files
+	    Prefix BOM to all output files (utf-8 encoding already)
   -h, --help
-	Display this help and exit
+	    Display this help and exit
 
 ----
 

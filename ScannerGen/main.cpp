@@ -555,7 +555,7 @@ int main(int argc, const char *argv[])
         "Scanner Generator command line tool v{}.{}.{}\n"
         "\n"
         "  Where:\n"
-        "  1. Generated C++ source files are named as:\n"
+        "  1. Generated scanner is save to 2 C++ files:\n"
         "     <ScannerBase>.h   - Header of scanner class\n"
         "     <ScannerBase>.cpp - Implementation of scanner class\n"
         "  2. <RE1> <RE2> ... are lexical token definition files.\n"

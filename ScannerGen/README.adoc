@@ -24,12 +24,13 @@ toc::[]
 .Output of `scannergen -h`
 [source,bash]
 ----
-argv[1]: USAGE: ./scannergen <ScannerBase> [<RE1> <RE2> ...] [-I ARG] [-a] [-h]
+USAGE: scannergen <ScannerBase> [<RE1> <RE2> ...] [-I ARG] [-a] [-h]
+
 DESCRIPTION:
-  Scanner Generator command line tool v1.6.0
+  Scanner Generator command line tool v1.8.0
 
   Where:
-  1. Generated C++ source files are named as:
+  1. Generated scanner is save to 2 C++ files:
      <ScannerBase>.h   - Header of scanner class
      <ScannerBase>.cpp - Implementation of scanner class
   2. <RE1> <RE2> ... are lexical token definition files.
@@ -37,11 +38,11 @@ DESCRIPTION:
 
 VALID FLAGS:
   -I, --include_dir ARG
-	Search path of #include directive
+	    Search path of #include directive
   -a, --yes_to_all
-	Quietly overwrite all existing output files
+	    Quietly overwrite all existing output files
   -h, --help
-	Display this help and exit
+	    Display this help and exit
 
 ----
 
