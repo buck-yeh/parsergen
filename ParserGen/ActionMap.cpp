@@ -1,6 +1,7 @@
 #include "ActionMap.h"
 //-------------------------------------------------------
 #include "bux/XException.h" // RUNTIME_ERROR()
+#include <algorithm>        // std::ranges::lexicographical_compare()
 #include <optional>         // std::optional<>
 
 #define GLR_ACTIONS_
@@ -293,7 +294,7 @@ bool C_Actions::operator<(const C_Actions &other) const
     if (m_hasAccept != other.m_hasAccept)
         return m_hasAccept < other.m_hasAccept;
 
-    return m_reduces < other.m_reduces;
+    return std::ranges::lexicographical_compare(m_reduces, other.m_reduces, m_reduces.key_comp());
 }
 
 bool C_Actions::canUseLR1() const

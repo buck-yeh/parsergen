@@ -7,6 +7,7 @@
 #include "bux/Range2Type.h"     // bux::fittestType()
 #include "bux/ScannerBase.h"    // bux::isIdentifier()
 #include "bux/XConsole.h"       // bux::testWritability()
+#include <algorithm>            // std::ranges::lexicographical_compare()
 #include <cctype>               // isascii(), isalnum()
 #include <cstring>              // std::memcmp()
 #include <fstream>              // std::ofstream
@@ -15,7 +16,6 @@
 #include <print>                // std::print()
 
 using namespace Main;
-namespace fs = std::filesystem;
 
 namespace {
 
@@ -158,10 +158,6 @@ FC_Output::FC_Output        (
     }
 #endif // __TEMPLATE_OUTPUT
 
-    size_t id =0;
-    for (auto &i: m_Parsed.productions())
-        m_ProdNums[&i] = id++;
-
     C_Range<T_LexID>        inputRan;
     C_Range<size_t>         stateRan, actionRan, poplenRan;
     C_Range<int>            iaTblSzRan, isTblSzRan;
@@ -182,7 +178,7 @@ FC_Output::FC_Output        (
     }
     for (const auto &i: state2is)
         m_istbl2out[i.second];
-    id =0;
+    size_t id =0;
     for (auto &i: m_istbl2out)
     {
         size_t lastState{};
@@ -221,6 +217,7 @@ FC_Output::FC_Output        (
 
     id = 0; // as current state
     std::set<const C_IndexedProd*> actionIdSrc;
+    std::vector<const C_IATableOutput*> state_outputs;  // indexed by state
     for (auto &i: actionMap)
     {
         const auto &value = i.second;
@@ -236,7 +233,7 @@ FC_Output::FC_Output        (
                 actionIdSrc.insert(k);
                 poplenRan.count(k->m_Rval.size());
             }
-        m_iatbl2out[value];
+        state_outputs.emplace_back(&m_iatbl2out[value]);
         ++id;
     }
     stateRan.count(id-1);
@@ -260,7 +257,7 @@ FC_Output::FC_Output        (
             if (j.second.m_hasShift)
                 actions.emplace_back("ACTION_SHIFT");
             for (auto k: j.second.m_reduces)
-                actions.emplace_back("ACTION_REDUCE_MIN + " + std::to_string(serial(k)));
+                actions.emplace_back("ACTION_REDUCE_MIN + " + std::to_string(k->m_serial));
 
             curAlphas.emplace_back(id);
             for (auto &k: actions)
@@ -310,7 +307,7 @@ FC_Output::FC_Output        (
         size_t(bux::GLR::ACTION_REDUCE_MIN):
         size_t(bux::LR1::ACTION_REDUCE_MIN);
     for (auto i: actionIdSrc)
-        actionRan.count(serial(i) + reduceMin);
+        actionRan.count(i->m_serial + reduceMin);
 
     iaTblSzRan.count(int(actionRan.second));
     isTblSzRan.count(int(stateRan.second));
@@ -322,7 +319,7 @@ FC_Output::FC_Output        (
     m_isTblSzType   = bux::fittestType(isTblSzRan.first, isTblSzRan.second);
     for (auto &i: actionMap)
     {
-        const auto &output = m_iatbl2out.find(i.second)->second;
+        const auto &output = *state_outputs[i.first];
         if (output.m_iaTableInd >= 0)
             m_state2iatbl.emplace_back(L2A_Table(output.m_iaTableInd), std::to_string(-valueCount(output.m_outMapping)));
         else
@@ -380,7 +377,7 @@ bool FC_Output::operator()(const char *outputPath, const char *tokenPath, int fl
     //
     //      Get base name
     //
-    fs::path path(outputPath);
+    auto path = std::filesystem::path(outputPath);
     const auto base = path.stem().generic_string();
     const auto className = [this,&base]{
         auto ret = m_Parsed.className();
@@ -911,7 +908,7 @@ bool FC_Output::operator()(const char *outputPath, const char *tokenPath, int fl
             out <<"{_reduce_" <<reduceInd <<(reduceInd < 10? ", \t": ",\t");
 
         std::string input;
-        const size_t prodNum = serial(&i);
+        const auto prodNum = i.m_serial;
         std::string nid;
         if (getNonterminalID(i.m_Lval, nid))
             input ="ZIP_TOKEN(" +nid +"),";
@@ -1339,13 +1336,17 @@ void FC_Output::outputTokens(std::ostream &out, const std::string &headerBase) c
     }
 }
 
-size_t FC_Output::serial(const C_Production *prod) const
+bool FC_Output::FO_LessLex2Action::operator()(const C_Lex2Action &a, const C_Lex2Action &b) const
 {
-    auto i = m_ProdNums.find(prod);
-    if (i == m_ProdNums.end())
-        RUNTIME_ERROR("No production number");
+    const auto less_lex = a.key_comp();
+    return std::ranges::lexicographical_compare(a, b, [&less_lex](const auto &x, const auto &y) {
+            if (less_lex(x.first, y.first))
+                return true;
+            if (less_lex(y.first, x.first))
+                return false;
 
-    return i->second;
+            return x.second < y.second;
+        });
 }
 
 void FC_Output::writeUserSection(std::ostream &out, const char *optionKey) const

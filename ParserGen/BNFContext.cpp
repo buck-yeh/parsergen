@@ -4,6 +4,7 @@
 #include "bux/LogStream.h"  // HRTN()
 #include "bux/StrUtil.h"    // bux::expand_env()
 #include "bux/XException.h" // RUNTIME_ERROR()
+#include <algorithm>        // std::any_of(), std::ranges::equal()
 #include <cstring>          // memcmp()
 #include <fstream>          // std::ifstream
 #include <limits>           // std::numeric_limits<>
@@ -107,14 +108,14 @@ void C_BNFContext::addOption(const std::string &key, C_Semantic *value)
 
 bool C_BNFContext::addProduction(C_Production &prod, C_Semantic *semantic)
 {
-    for (auto &i: m_Productions)
-        if (i == prod)
-            return false;
+    if (hasProduction(prod, m_Productions.end()))
+        return false;
 
     auto &key = m_Productions.emplace_back();
     key.m_Lval.swap(prod.m_Lval);
     key.m_Rval.swap(prod.m_Rval);
     key.m_Index = m_OntoJumps.size();
+    key.m_serial = m_Productions.size() - 1;
     auto &value = m_OntoPool.emplace_back();
     value.m_Productions.emplace_back(&key);
     m_OntoJumps.emplace_back(&value);
@@ -211,6 +212,25 @@ bool C_BNFContext::equal(const C_Semantic &a, const C_Semantic &b) const
 std::string C_BNFContext::expand_include(const std::string &org_path) const
 {
     return bux::search_dirs(bux::expand_env(org_path.c_str()), m_IncDirs).string();
+}
+
+bool C_BNFContext::hasProduction(const C_Production &prod, C_Productions::const_iterator end) const
+{
+    const auto same_symbol = [ignore_case = ignoreKeywordCase()](const I_ProductionTerm *a, const I_ProductionTerm *b) {
+            if (*a == *b)
+                return true;
+            if (!ignore_case)
+                return false;
+
+            // Under %IGNORE_KEYWORD_CASE, literals given the same generated id are one token
+            const auto sa = dynamic_cast<const C_StrLiteral*>(a);
+            const auto sb = dynamic_cast<const C_StrLiteral*>(b);
+            std::string ida, idb;
+            return sa && sb && getLiteralID(sa->m_Str, true, ida) && getLiteralID(sb->m_Str, true, idb) && ida == idb;
+        };
+    return std::any_of(m_Productions.begin(), end, [&](auto &i) {
+            return i.m_Lval == prod.m_Lval && std::ranges::equal(i.m_Rval, prod.m_Rval, same_symbol);
+        });
 }
 
 void C_BNFContext::log(bux::E_LogLevel level, const C_SourcePos &pos, std::string_view message)
@@ -330,6 +350,13 @@ void C_BNFContext::wrapup(const bux::C_SourcePos &pos)
     // Condition stack not emptied
     for (auto i = m_CondStack.rbegin(); i != m_CondStack.rend(); ++i)
         log(LL_ERROR, i->m_pos, "No matching #endif");
+
+    // %IGNORE_KEYWORD_CASE may follow productions which it turns into duplicates of earlier ones
+    if (ignoreKeywordCase())
+        for (auto i = m_Productions.begin(); i != m_Productions.end(); ++i)
+            if (hasProduction(*i, i))
+                log(LL_ERROR, pos, "Production re-defined under %IGNORE_KEYWORD_CASE:\n"
+                                   "\t" + i->str());
 
     // Ensure every new token is added to m_GeneTokens
     for (auto &i: m_Productions)

@@ -161,9 +161,15 @@ private:
         std::map<bux::T_LexID,C_Strings>    m_outMapping;
         int                                 m_iaTableInd;   // >=0 as table index; < 0 to compress
     };
-    typedef std::map<C_Lex2Action,C_IATableOutput> C_ActionTblRendering;
+    struct FO_LessLex2Action
+    /*  Orders action tables by value -- lex ids, then actions -- so that equal tables merge and the
+        numbering of tables depends on neither which term objects the keys are nor where they live
+    */
+    {
+        bool operator()(const C_Lex2Action &a, const C_Lex2Action &b) const;
+    };
+    typedef std::map<C_Lex2Action,C_IATableOutput,FO_LessLex2Action> C_ActionTblRendering;
     typedef std::map<std::string,size_t> C_StringToId;
-    typedef std::map<const C_Production*,size_t> C_ProductionSerials;
     typedef bux::C_PrimeBelts<bux::T_LexID> C_AlphaPrimes;
     typedef C_AlphaPrimes::C_Belt C_Alphabet;
 
@@ -196,9 +202,6 @@ private:
     std::string             m_PoplenType;
     bux::T_LexID            m_MinTokenId;
 
-    // Deduced from m_Parsed.productions()
-    C_ProductionSerials     m_ProdNums;
-
     // Deduced from m_Parsed.templateArgs()
 #ifdef __TEMPLATE_OUTPUT
     std::string             m_TemplateParams;
@@ -216,6 +219,5 @@ private:
     std::string outputFindKey(const C_Alphabet &alphabet);
     std::string outputIsKey(bux::T_LexID key) const;
     void outputTokens(std::ostream &out, const std::string &headerBase) const;
-    size_t serial(const C_Production*) const;
     void writeUserSection(std::ostream &out, const char *optionKey) const;
 };

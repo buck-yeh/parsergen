@@ -5,9 +5,16 @@
 //
 //      Types
 //
+struct FO_LessSerial
+{
+    bool operator()(const C_IndexedProd *a, const C_IndexedProd *b) const
+        { return a->m_serial < b->m_serial; }
+};
+
 struct C_Actions
 {
-    std::set<const C_IndexedProd*>  m_reduces;
+    std::set<const C_IndexedProd*,FO_LessSerial>
+                                    m_reduces;  // in grammar order, so that no result depends on addresses
     bool                            m_hasShift{}, m_hasAccept{};
 
     bool operator<(const C_Actions &other) const;

@@ -5,7 +5,10 @@
 //-------------------------------------------------------
 #include "bux/StrUtil.h"    // HRTN()
 #include "bux/XException.h" // RUNTIME_ERROR()
+#include <algorithm>        // std::ranges::all_of()
+#include <cstdio>           // std::fflush()
 #include <print>            // std::print()
+#include <span>             // std::span<>
 
 namespace {
 
@@ -26,17 +29,13 @@ public:
 private:
 
     // Types
-    typedef C_LexSeq::const_iterator C_LexIter;
-    typedef std::pair<C_LexIter,const C_LexIter> C_FirstsDep;
-    typedef std::list<C_FirstsDep> C_FirstsDeps;
-    typedef std::list<C_StringList> C_NullableDeps;
+    typedef std::vector<const C_IndexedProd*> C_ProdPtrs;
 
     struct C_FunctionalAttrs
     {
         // Data
-        C_FirstsDeps        m_FirstsDeps;
-        C_NullableDeps      m_NullableDeps;
         C_Lookahead         m_Firsts;
+        C_ProdPtrs          m_prods;      // productions of the nonterminal, in grammar order
         bool                m_Nullable;   // nullable <=> e-productive
 
         // Nonvirtuals
@@ -45,20 +44,52 @@ private:
     };
     typedef std::map<std::string,C_FunctionalAttrs> C_NtAttrs;
 
+    struct C_DotInfo
+    /*  Closure work for one (production, dot) whose symbol at the dot is a nonterminal.
+        All of it is grammar-fixed, so the constructor computes it once for every closure.
+    */
+    {
+        // Data
+        const C_ProdPtrs    *m_prods{};         // productions of the nonterminal at the dot; null if none
+        C_Lookahead         m_trailFirsts;      // FIRST() of the symbols past the dot
+        bool                m_trailNullable{};  // tail is e-productive => inherit item lookahead
+
+        // Nonvirtuals
+        C_DotInfo(const C_ParserInfo &parsed): m_trailFirsts(parsed)
+            {}
+    };
+    typedef std::vector<C_DotInfo> C_DotInfos;  // indexed by dot position, size = |m_Rval|+1
+
     // Data
     const C_ParserInfo      &m_Parsed;
     C_NtAttrs               m_AttrMap;
+    std::vector<C_DotInfos> m_dotInfos;     // indexed by C_IndexedProd::m_serial
     bool                    m_Ready;
 
     // Nonvirtuals
     const C_FunctionalAttrs &getAttr(const std::string &) const;
 };
 
-struct FC_LessState
+typedef std::vector<std::pair<C_ReductionStep,const C_Lookahead*>> C_Kernel;
+/*  Items of a goto kernel, in the order of C_StateItems. Each borrows the lookahead of the state
+    item it advances; the lookahead is copied only when the kernel proves to be a new state.
+*/
+
+//
+//      In-Module Functions
+//
+bool merge_into(C_Lookahead &dst, const C_Lookahead &src)
+/*  Union src into dst and tell whether dst grew. Each insert is hinted with the position after
+    the previous one, which spares most of the tree search that range insert pays per element,
+    and unlike range insert it stays well-defined when src is dst.
+*/
 {
-    bool operator()(const C_State *a, const C_State *b) const
-        { return a->m_rstep2la < b->m_rstep2la; }
-};
+    const auto n = dst.size();
+    for (auto pos = dst.begin(); auto const t: src)
+        pos = std::next(dst.insert(pos, t));
+
+    return dst.size() > n;
+}
 
 //
 //      Implement In-Module Classes
@@ -67,234 +98,139 @@ FC_CreateClosure::FC_CreateClosure(const C_ParserInfo &parsed):
     m_Parsed(parsed),
     m_Ready(true)
 {
-    // Create dependencies
+    // Group the productions by nonterminal
     for (auto &i: parsed.productions())
-    {
-        auto &attrs = m_AttrMap.try_emplace(i.m_Lval, parsed).first->second;
-        if (!i.m_Rval.empty())
-        {
-            C_FirstsDep range(i.m_Rval.begin(), i.m_Rval.end());
-            attrs.m_FirstsDeps.emplace_back(range);
-            if (!attrs.m_Nullable)
-            {
-                C_StringList names;
-                do
-                {
-                    if (auto nt = dynamic_cast<C_Nonterminal*>(*range.first))
-                        names.emplace_back(nt->m_id);
-                    else
-                        // Terminal found! Impossible to be m_Nullable
-                        goto postAddNames;
-                } while (++range.first != range.second);
+        m_AttrMap.try_emplace(i.m_Lval, parsed).first->second.m_prods.emplace_back(&i);
 
-                attrs.m_NullableDeps.emplace_back(names);
-            postAddNames:;
-            }
-        }
-        else
-        {
-            attrs.m_Nullable = true;
-            attrs.m_NullableDeps.clear();
-        }
-    }
-
-    // Deduce nullabilities ( aka eps(), e-productivity )
+    // Deduce nullabilities ( aka eps(), e-productivity ) as the least fixpoint
     bool changed;
     do
     {
         changed = false;
-        for (auto &i: m_AttrMap)
+        for (auto &i: parsed.productions())
         {
-            auto &deps = i.second.m_NullableDeps;
-            for (auto j = deps.begin(); j != deps.end();)
-            {
-                for (auto k = j->begin(); k != j->end();)
-                {
-                    const auto &attrs = getAttr(*k);
-                    if (attrs.m_NullableDeps.empty())
-                        // Concluded nullity
-                    {
-                        changed = true;
-                        if (attrs.m_Nullable)
-                        {
-                            j->erase(k++);
-                            if (j->empty())
-                                // Case closed
-                            {
-                                i.second.m_Nullable = true;
-                                deps.clear();
-                                goto next_i;
-                            }
-                        }
-                        else
-                        {
-                            deps.erase(j++);
-                            if (deps.empty())
-                                // Case closed
-                                goto next_i;
-
-                            goto post_inc_j;
-                        }
-                    }
-                    else
-                        ++k;
-                } // for (auto k = j->begin(); k != j->end();)
-
-                ++j;
-            post_inc_j:;
-            } // for (auto j = deps.begin(); j != deps.end();)
-
-#ifdef __BuckDebug
-            if (!deps.empty() && i.second.m_Nullable)
-                RUNTIME_ERROR("!deps.empty() && i->second.m_Nullable");
-#endif
-        next_i:;
-        } // for (auto &i: m_AttrMap)
+            auto &nullable = m_AttrMap.at(i.m_Lval).m_Nullable;
+            if (!nullable && std::ranges::all_of(i.m_Rval, [this](auto lex) {
+                    const auto nt = dynamic_cast<const C_Nonterminal*>(lex);
+                    return nt && getAttr(nt->m_id).m_Nullable;
+                }))
+                changed = nullable = true;
+        }
     } while (changed);
 
-    // Deduce null-free first terminals ( aka e-ffi(), e-free first function )
-    bool complete;
+    // Deduce null-free first terminals ( aka e-ffi(), e-free first function ) as the least fixpoint
+    const auto add_firsts = [this](C_Lookahead &dst, std::span<I_ProductionTerm *const> seq) {
+            // Union FIRST(seq) into dst and tell whether seq is e-productive
+            for (const auto lex: seq)
+                if (const auto nt = dynamic_cast<const C_Nonterminal*>(lex))
+                {
+                    const auto &attrs = getAttr(nt->m_id);
+                    merge_into(dst, attrs.m_Firsts);
+                    if (!attrs.m_Nullable)
+                        return false;
+                }
+                else if (const auto t = dynamic_cast<const I_Terminal*>(lex))
+                {
+                    dst.insert(t);
+                    return false;
+                }
+                else
+                    RUNTIME_ERROR("Unknown type {}", HRTN(lex));
+
+            return true;
+        };
     do
     {
         changed = false;
-        complete = true;
-        for (auto &i: m_AttrMap)
+        for (auto &i: parsed.productions())
         {
-            auto &deps = i.second.m_FirstsDeps;
-            for (auto j = deps.begin(); j != deps.end();)
-            {
-                bool spareDep = false;
-                for (; j->first != j->second; ++j->first)
-                {
-                    auto const lex = *j->first;
-                    if (auto nt = dynamic_cast<C_Nonterminal*>(lex))
-                    {
-                        const auto name = nt->m_id;
-                        const auto &attrs = getAttr(name);
-                        if (i.first == name)
-                        {
-                            if (!attrs.m_Nullable)
-                            {
-                                spareDep = true;
-                                break;
-                            }
-                        }
-                        else if (attrs.m_FirstsDeps.empty())
-                            // Case of lex is closed -- Merge nonterminal's lookahead set
-                        {
-                            changed = true;
-                            i.second.m_Firsts.insert(attrs.m_Firsts.begin(), attrs.m_Firsts.end());
-                            if (!attrs.m_Nullable)
-                            {
-                                spareDep = true;
-                                break;
-                            }
-                        }
-                        else
-                            break;
-                    }
-                    else if (auto const t = dynamic_cast<I_Terminal*>(lex))
-                        // Production case closed
-                    {
-                        i.second.m_Firsts.insert(t);
-                        spareDep = true;
-                        break;
-                    }
-                    else
-                        RUNTIME_ERROR("Unknown type {}", HRTN(lex));
-                } // for (; j->first != j->second; ++j->first)
-
-                if (spareDep || j->first == j->second)
-                {
-                    changed = true;
-                    j = deps.erase(j);
-                }
-                else
-                    ++j;
-            } // for (auto j = deps.begin(); j != deps.end();)
-
-            if (!deps.empty())
-                complete = false;
-        } // for (auto &i: m_AttrMap)
+            auto &firsts = m_AttrMap.at(i.m_Lval).m_Firsts;
+            const auto n = firsts.size();
+            add_firsts(firsts, i.m_Rval);
+            if (firsts.size() > n)
+                changed = true;
+        }
     } while (changed);
 
-    if (!complete)
+    // A reachable nonterminal neither nullable nor led by any terminal derives no terminal string
+    std::set<std::string> reachable{"@"};
+    for (std::vector<std::string> pending{"@"}; !pending.empty();)
     {
-        std::string errorMsg = "Can't determine lookahead sets of the following:\n";
-        for (auto &i: m_AttrMap)
-            if (!i.second.m_FirstsDeps.empty())
-            {
-                errorMsg += "<" + i.first + ">:\n";
-                for (auto &j: i.second.m_FirstsDeps)
-                {
-                    bool first = true;
-                    for (auto k = j.first; k != j.second; ++k, first = false)
-                    {
-                        errorMsg += first ? '\t' : ' ';
-                        errorMsg += (**k).displayStr();
-                    }
-                    errorMsg += '\n';
-                }
-            }
-        std::print("{}", errorMsg);
-        m_Ready = false;
+        const auto name = pending.back();
+        pending.pop_back();
+        for (auto const p: getAttr(name).m_prods)
+            for (auto const lex: p->m_Rval)
+                if (auto const nt = dynamic_cast<const C_Nonterminal*>(lex); nt && reachable.insert(nt->m_id).second)
+                    pending.emplace_back(nt->m_id);
+    }
+    for (auto &i: reachable)
+        if (const auto &attrs = getAttr(i); !attrs.m_Nullable && attrs.m_Firsts.empty())
+        {
+            std::print("Can't derive any terminal string from <{}>\n", i);
+            m_Ready = false;
+        }
+    if (!m_Ready)
+        return;
+
+    // Precompute the closure work of every (production, dot)
+    for (auto &p: parsed.productions())
+    {
+        const auto n = p.m_Rval.size();
+        auto &infos = m_dotInfos.emplace_back(n+1, C_DotInfo(parsed));  // lands at [p.m_serial]
+        for (auto dot = 0uz; dot < n; ++dot)
+        {
+            const auto nt = dynamic_cast<const C_Nonterminal*>(p.m_Rval[dot]);
+            if (!nt)
+                // Terminal at the dot -- nothing to expand
+                continue;
+
+            auto &di = infos[dot];
+            di.m_prods = &getAttr(nt->m_id).m_prods;
+            di.m_trailNullable = add_firsts(di.m_trailFirsts, std::span(p.m_Rval).subspan(dot+1));
+        }
     }
 }
 
 void FC_CreateClosure::operator()(C_StateItems &dst) const
+/*  What flows into the lookahead of an item (j,0) depends only on the items whose dot stands
+    before the nonterminal of production j, never on j itself. So the lookahead is solved once
+    per nonterminal, with a worklist instead of rescanning every item until nothing changes,
+    and only then copied into each (j,0).
+*/
 {
-    bool changed;
-    do
+    std::map<const C_ProdPtrs*,C_Lookahead> nt_la;      // per nonterminal, keyed by C_DotInfo::m_prods
+    std::vector<const C_ProdPtrs*>          pending;    // nonterminals whose lookahead has grown
+    const auto feed = [&](const C_DotInfo &di, const C_Lookahead &item_la) {
+            if (!di.m_prods)
+                // No nonterminal at the dot -- nothing to expand
+                return;
+
+            const auto [it, is_new] = nt_la.try_emplace(di.m_prods, m_Parsed);
+            auto grown = merge_into(it->second, di.m_trailFirsts);
+            if (di.m_trailNullable && merge_into(it->second, item_la))
+                // Thru nullable prefix
+                grown = true;
+
+            if (is_new || grown)
+                pending.emplace_back(di.m_prods);
+        };
+    for (auto &[item, la]: dst)
+        feed(m_dotInfos[item.first->m_serial][item.second], la);
+
+    while (!pending.empty())
     {
-        changed =false;
-        for (auto &i: dst)
-        {
-            const auto item = i.first;
-            auto &seq = item.first->m_Rval;
-            if (item.second >= seq.size())
-                // Complete item
-                continue;
+        const auto prods = pending.back();
+        pending.pop_back();
+        const auto &la = nt_la.at(prods);
+        for (auto const j: *prods)
+            feed(m_dotInfos[j->m_serial][0], la);
+    }
 
-            if (auto const nt = dynamic_cast<const C_Nonterminal*>(seq[item.second]))
-            {
-                const std::string id = nt->m_id;
-                for (auto &j: m_Parsed.productions())
-                    if (j.m_Lval == id)
-                    {
-                        const C_ReductionStep key(&j,0);
-                        auto &la = dst.try_emplace(key,m_Parsed).first->second;
-                        if (la.empty())
-                            // New item
-                            changed = true;
-
-                        const auto n =la.size();
-                        for (auto k = seq.begin()+std::ptrdiff_t(item.second); ++k != seq.end();)
-                            if (auto const nt = dynamic_cast<C_Nonterminal*>(*k))
-                            {
-                                const auto &attrs = getAttr(nt->m_id);
-                                la.insert(attrs.m_Firsts.begin(), attrs.m_Firsts.end());
-                                if (!attrs.m_Nullable)
-                                    goto afterMergeLookahead;
-                            }
-                            else if (auto const t = dynamic_cast<I_Terminal*>(*k))
-                            {
-                                la.insert(t);
-                                goto afterMergeLookahead;
-                            }
-                            else
-                                RUNTIME_ERROR("Unknown type {}", HRTN(*k));
-
-                        // Thru nullable prefix
-                        la.insert(i.second.begin(), i.second.end());
-                        afterMergeLookahead:
-
-                        if (la.size() > n)
-                            // New lookaheads
-                            changed = true;
-                    } // if (j.m_Lval == id)
-            } // if (auto const nt = dynamic_cast<const C_Nonterminal*>(seq[item.second]))
-        } // for (auto &i: dst)
-    } while (changed);
+    for (auto &[prods, la]: nt_la)
+        for (auto const j: *prods)
+            if (const auto [it, is_new] = dst.try_emplace(C_ReductionStep(j,0), la); !is_new)
+                // Only the root item of state 0 can be there already
+                merge_into(it->second, la);
 }
 
 const FC_CreateClosure::C_FunctionalAttrs &
@@ -394,38 +330,57 @@ size_t makeCfa              (
     state0.m_rstep2la.try_emplace(key0, parsed).first->second.insert(0);
     createClosure(state0.m_rstep2la);
 
-    typedef std::set<const C_State*, FC_LessState> C_StateLookup;
-    C_StateLookup stateLookup;
-    stateLookup.insert(&state0);
+    /*  A goto kernel holds only items whose dot has passed a symbol, and closure adds or alters
+        only items whose dot is at 0. So a kernel identifies its state as well as the whole
+        closure does, compares at a fraction of the cost, and lets the closure be built only for
+        a state not seen before. (State 0 has no such items, so no goto kernel can match it.)
+
+        The key spells a kernel out by value: production, dot, lookahead count and lookahead ids
+        of every item. C_Lookahead holds one term per lex id, but the grammar allocates a fresh
+        term for every textual occurrence of a literal, so equal lookahead sets may hold different
+        objects and must not be told apart by address.
+    */
+    std::map<std::vector<size_t>,const C_State*> kernel_to_state;
+    const auto print_progress = [&]{
+            std::print("\rstates = {}\tshifts = {}\x1b[K", states.size(), stateMap.size());
+            std::fflush(stdout);    // the line holds no '\n', so a terminal would not show it yet
+        };
     for (const auto &i: states)
     {
-        for (auto j: alphabet)
-        {
-            C_State t;
-            for (auto &k: i.m_rstep2la)
-            {
-                const auto item = k.first;
-                const auto &rval = item.first->m_Rval;
-                if (item.second < rval.size() && *j == *rval[item.second])
-                    t.m_rstep2la.emplace(C_ReductionStep(item.first,item.second+1), k.second);
-            }
-            if (!t.m_rstep2la.empty())
-            {
-                createClosure(t.m_rstep2la);
-                auto k = stateLookup.find(&t);
-                if (stateLookup.end() == k)
-                    // New state
-                {
-                    t.m_id = stateId++;
-                    k = stateLookup.insert(&states.emplace_back(std::move(t))).first;
-                }
-                if (!stateMap.try_emplace({&i, j}, *k).second)
-                    std::print(" Err #{}: Duplicate state mapping\n", ++ret);
+        // Goto kernels of state i, one per lex id after the dot, in ascending order of id
+        auto by_next = std::map<const I_ProductionTerm*,C_Kernel,FC_LessLex>(parsed);
+        for (auto &[item, la]: i.m_rstep2la)
+            if (const auto &rval = item.first->m_Rval; item.second < rval.size())
+                by_next[rval[item.second]].emplace_back(C_ReductionStep(item.first,item.second+1), &la);
 
-                std::print("\rstates = {}\tshifts = {}\x1b[K", states.size(), stateMap.size());
+        for (auto &[symbol, kernel]: by_next)
+        {
+            std::vector<size_t> key; // kernel signature
+            for (auto &[item, la]: kernel)
+            {
+                key.insert(key.end(), {item.first->m_serial, item.second, la->size()});
+                for (const auto t: *la)
+                    key.emplace_back(parsed.prodTerm2id(t));
             }
-        } // for (auto &j: alphabet)
-    } // for (auto &i: states)
+            const auto [k, is_new] = kernel_to_state.try_emplace(std::move(key));
+            if (is_new)
+            {
+                auto &t = states.emplace_back();
+                t.m_id = stateId++;
+                for (auto &[item, la]: kernel)
+                    t.m_rstep2la.emplace_hint(t.m_rstep2la.end(), item, *la);
+
+                createClosure(t.m_rstep2la);
+                k->second = &t;
+            }
+            // Keys come in ascending order of state, then of lex id: each one goes to the end
+            stateMap.emplace_hint(stateMap.end(), C_GotoKey(&i, symbol), k->second);
+            if (!(stateMap.size() & 0x3FF))
+                // Progress on a tty costs real time when done ~10^6 times
+                print_progress();
+        } // for (auto &[symbol, kernel]: by_next)
+    } // for (const auto &i: states)
+    print_progress();
     return ret;
 }
 

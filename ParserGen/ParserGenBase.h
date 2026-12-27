@@ -4,6 +4,7 @@
 #include <functional>       // std::function<>
 #include <list>             // std::list<>
 #include <map>              // std::map<>
+#include <optional>         // std::optional<>
 #include <set>              // std::set<>
 #include <variant>          // std::variant<>
 #include <vector>           // std::vector<>
@@ -36,9 +37,8 @@ struct I_ProductionTerm
     virtual std::string displayStr() const =0;
     virtual bool generateId(std::string &id) const =0;
 
-    // Nonvirtuals
-    bool operator!=(const I_ProductionTerm &other) const
-        { return !operator==(other); }
+    // Data
+    mutable std::optional<T_LexID> m_idMemo;    // set by C_ParserInfo::prodTerm2idIfAny() once the id is known
 };
 
 struct I_SemanticChunk
@@ -70,16 +70,15 @@ struct C_Production
         // To make the class abstract
 
     // Nonvirtuals
-    bool operator==(const C_Production &) const;
     std::string inputName(size_t pos, const std::string &mark) const;
     std::string str() const { return inputName(0, {}); }
 };
-typedef C_Production::C_Rvalue C_LexSeq;
 
 struct C_IndexedProd: C_Production
 {
     // Data
-    size_t                  m_Index;        // unique
+    size_t                  m_Index;        // of the reduction code, shared by productions reducing alike
+    size_t                  m_serial;       // position in C_ParserInfo::productions(), unique
 };
 typedef std::list<C_IndexedProd> C_Productions;
 
@@ -269,7 +268,8 @@ public:
         {}
     FC_LessLex(const FC_LessLex &other) noexcept: m_Parsed(other.m_Parsed)
         {}
-    bool operator()(const I_ProductionTerm *, const I_ProductionTerm *) const;
+    bool operator()(const I_ProductionTerm *a, const I_ProductionTerm *b) const
+        { return id(a) < id(b); }
 
 private:
 
@@ -277,7 +277,10 @@ private:
     const C_ParserInfo      &m_Parsed;
 
     // Nonvirtuals
-    T_LexID id(const I_ProductionTerm *term) const;
+    T_LexID id(const I_ProductionTerm *term) const
+        { return term && term->m_idMemo? *term->m_idMemo: resolveId(term); }
+        // Inline for the memoized case, which nearly every comparison in makeCfa() hits
+    T_LexID resolveId(const I_ProductionTerm *term) const;
 };
 
 template<class T>
@@ -314,6 +317,7 @@ public:
 //
 extern std::function<bool(const std::string &str, std::string &dst)> getGeneratedID;
 
+bool getLiteralID(const std::string &str, bool ignore_keyword_case, std::string &dst);
 bool getNonterminalID(const std::string &str, std::string &dst);
 bool isKeyword(const std::string &str);
 std::string literalSuffix(const std::string &s);

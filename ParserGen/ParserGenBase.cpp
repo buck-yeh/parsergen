@@ -15,6 +15,25 @@ using namespace Main;
 //
 std::function<bool(const std::string &str, std::string &dst)> getGeneratedID;
 
+bool getLiteralID(const std::string &str, bool ignore_keyword_case, std::string &dst)
+{
+    if (str.size() == 1)
+        return false;
+
+    if (!isKeyword(str))
+        dst = "TID_LITERAL_" + literalSuffix(str);
+    else
+    {
+        dst = "TID_KEYWORD_";
+        if (!ignore_keyword_case)
+            dst += str;
+        else
+            for (auto c: str)
+                dst += char(std::toupper(c));
+    }
+    return true;
+}
+
 bool getNonterminalID(const std::string &str, std::string &dst)
 {
     if (str == "@")
@@ -114,19 +133,6 @@ C_Production::~C_Production()
 {
     for (auto i =m_Rval.begin(); i != m_Rval.end(); ++i)
         delete *i;
-}
-
-bool C_Production::operator==(const C_Production &a) const
-{
-    if (m_Lval == a.m_Lval && m_Rval.size() == a.m_Rval.size())
-    {
-        for (auto i =m_Rval.begin(), j =a.m_Rval.begin(); i != m_Rval.end(); ++i, ++j)
-            if (**i != **j)
-                return false;
-
-        return true;
-    }
-    return false;
 }
 
 std::string C_Production::inputName(size_t pos, const std::string &mark) const
@@ -259,6 +265,10 @@ auto C_ParserInfo::prodTerm2idIfAny(const I_ProductionTerm *term) const -> C_Lex
     if (!term)
         return TID_EOF;
 
+    if (term->m_idMemo)
+        // Ids never change once generated
+        return *term->m_idMemo;
+
     std::string idstr;
     if (term->generateId(idstr))
     {
@@ -266,11 +276,11 @@ auto C_ParserInfo::prodTerm2idIfAny(const I_ProductionTerm *term) const -> C_Lex
         {
             auto found = m_GenLex2Id.find(idstr);
             if (found != m_GenLex2Id.end())
-                return found->second;
+                return *(term->m_idMemo = found->second);
 
             found = m_Nonterm2Id.find(idstr);
             if (found != m_Nonterm2Id.end())
-                return found->second;
+                return *(term->m_idMemo = found->second);
         }
         return "User-defined id "+idstr+" not generated";
     }
@@ -280,12 +290,12 @@ auto C_ParserInfo::prodTerm2idIfAny(const I_ProductionTerm *term) const -> C_Lex
         {
             auto found = m_Lex2ID.find(lex->m_Var);
             if (found != m_Lex2ID.end())
-                return found->second;
+                return *(term->m_idMemo = found->second);
         }
         return "Number id of $"+lex->m_Var+" not found";
     }
     if (auto const slex = dynamic_cast<const C_StrLiteral*>(term))
-        return T_LexID(slex->m_Str[0]);
+        return *(term->m_idMemo = T_LexID(slex->m_Str[0]));
 
     return "Unexpected "+HRTN(term);
 }
@@ -296,21 +306,7 @@ void C_ParserInfo::wrapup()
         LOGIC_ERROR("getGeneratedID already assigned");
 
     getGeneratedID = [ignoreCases = ignoreKeywordCase()](const std::string &str, std::string &dst) {
-        if (str.size() == 1)
-            return false;
-
-        if (!isKeyword(str))
-            dst = "TID_LITERAL_" + literalSuffix(str);
-        else
-        {
-            dst = "TID_KEYWORD_";
-            if (!ignoreCases)
-                dst += str;
-            else
-                for (auto c: str)
-                    dst += char(std::toupper(c));
-        }
-        return true;
+        return getLiteralID(str, ignoreCases, dst);
     };
 }
 
@@ -381,12 +377,7 @@ bool C_Nonterminal::generateId(std::string &id) const
     return getNonterminalID(m_id, id);
 }
 
-bool FC_LessLex::operator()(const I_ProductionTerm *a, const I_ProductionTerm *b) const
-{
-    return id(a) < id(b);
-}
-
-T_LexID FC_LessLex::id(const I_ProductionTerm *term) const
+T_LexID FC_LessLex::resolveId(const I_ProductionTerm *term) const
 {
     const auto ret = m_Parsed.prodTerm2idIfAny(term);
     if (ret.index())

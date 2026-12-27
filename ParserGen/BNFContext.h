@@ -111,6 +111,10 @@ private:
     size_t                  m_PriorWeight{1};
     int                     m_BuilinNonterminalMask{};
 
+    // Nonvirtuals
+    bool hasProduction(const C_Production &prod, C_Productions::const_iterator end) const;
+        // Return true if a production before end derives the same nonterminal from the same tokens
+
     // Nonvirtuals (%%%%% superseded by C_Semantics::expand() when C_CallProductionLex obsoletes)
     void normalize(const C_Semantic &src, C_Semantic &dst) const;
     void normalize(const C_Semantic &src, C_Semantic &dst, std::string &remains) const;
