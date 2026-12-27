@@ -24,7 +24,7 @@ toc::[]
 .Output of `parsergen -h`
 [source,bash]
 ----
-UUSAGE: parsergen <Grammar> <Filename> <TokensOutput> [-I ARG] [-a] [--with-bom] [-h]
+USAGE: parsergen <Grammar> <Filename> <TokensOutput> [-I ARG] [-a] [--with-bom] [-h]
 
 DESCRIPTION:
   LR(1)/GLR-Parser Generator command line tool v1.8.0
