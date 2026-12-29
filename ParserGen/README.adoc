@@ -27,10 +27,10 @@ toc::[]
 USAGE: parsergen <Grammar> <Filename> <TokensOutput> [-I ARG] [-a] [--with-bom] [-h]
 
 DESCRIPTION:
-  LR(1)/GLR-Parser Generator command line tool v1.8.0
+  LR(1)/GLR-Parser Generator command line tool v1.8.1
 
   Where:
-  1. <Grammar> is a grammar definition file containing translation rules (BNF [[semantic rules]]).
+  1. <Grammar> is a grammar definition file of translation rules (BNF [[semantic rules]]).
   2. Generated parser is saved across 3 C++ files:
      <Filename>IdDef.h - Lexical token enumerations
      <Filename>.h      - Header of parser class
@@ -47,6 +47,30 @@ VALID FLAGS:
   -h, --help
 	    Display this help and exit
 
+----
+
+`grammarstrip <Grammar> [-I ARG]` is a handy companion to proofread a grammar. It prints operator precedences, if any, followed by all production rules stripped of reduction code.
+
+.Output of `grammarstrip example/CalcInt/grammar.txt`
+[source,bash]
+----
+About to parse 'example/CalcInt/grammar.txt' ...
+"+"     left    1
+"-"     left    1
+"%"     left    2
+"*"     left    2
+"/"     left    2
+"("     right   3
+")"     right   3
+
+<@> ::= <Expr>
+<Expr> ::= <Expr> + <Expr>
+<Expr> ::= <Expr> - <Expr>
+<Expr> ::= <Expr> * <Expr>
+<Expr> ::= <Expr> / <Expr>
+<Expr> ::= <Expr> % <Expr>
+<Expr> ::= ( <Expr> )
+<Expr> ::= $Num
 ----
 
 == Grammar
@@ -99,7 +123,7 @@ TIP: _NID_ is short for Non-terminal ID.
                              "\t" + prod.str());
 ]]
 ----
-<1> No [[ ]], no reduction.
+<1> No [[ ]], no reduction. `parsergen` warns about every such production and waits for a key before it ends, so write an empty `[[]]` to tell that no reduction is intended.
 <2> [[reduction_mnemonics]]Doubly-bracketed [[reduction code]] may contain the following mnemonics:
     - `$p` - Reference to the base parser class, either of type `bux::LR1::C_Parser &` or of type `bux::GLR::C_Parser &`
     - `$P` - Reference to the generated parser class
@@ -146,7 +170,9 @@ CAUTION: 💣 `parsergen` has to know the start symbol before calculation. If th
 ℹ️ Defining this option means the parser will work with an existing scanner. "Path/To/IdDef.h" should have all token ids of the scanner and also happens to have all token ids needed by the target parser. +
 _User is on his own to ensure this._
 
-| %ERROR_TOKEN | **Parser**_.cpp_ | If `%ERROR_TOKEN` is either defined valuelessly or with value `\[[Error]]` and `$Error` is found in productions, the underlying *error recovery* mechanism of the base parser class will be awakened by telling https://buck-yeh.github.io/bux/html/structbux_1_1LR1_1_1I__ParserPolicy.html[`I_ParserPolicy`] the error token id is `TID_LEX_Error`, which will be defined in **Parser**_IdDef.h_ _(to be explained)_
+| %ERROR_TOKEN | **Parser**_.cpp_ | If `%ERROR_TOKEN` is either defined valuelessly or with value `\[[Error]]` and `$Error` is found in productions, the underlying *error recovery* mechanism of the base parser class will be awakened by telling https://buck-yeh.github.io/bux/html/structbux_1_1LR1_1_1I__ParserPolicy.html[`I_ParserPolicy`] the error token id is `TID_LEX_Error`, which will be defined in **Parser**_IdDef.h_. Any other value, say `\[[MyErr]]`, renames the error token to `$MyErr` with token id `TID_LEX_MyErr`. Read link:#error-recovery-parser-logger[Error Recovery & Parser Logger] for how to use it.
+
+ℹ️ Only LR(1) parsers recover from errors this way. The option has no effect on a GLR parser.
 
 | %UPCAST_TOKEN | **Parser**_.cpp_ | Implement the following policy method with valid mnemonics `$token` `$attr`
 [source,c++]
@@ -157,12 +183,9 @@ A try to break down a scanned token input and take its first char as new input t
 .Example
 [source,c++]
 %UPCAST_TOKEN [[
-    if (isascii($token) && 
-       !iscntrl($token) && 
-       !isalnum($token) && 
-       !isspace($token))
+    if (const auto it = int($token); isascii(it) && !iscntrl(it) && !isalnum(it) && !isspace(it))
     {
-        $attr.assign(bux::createLex<std::string>(1,char($token)), true);
+        $attr.assign(bux::createLex<std::string>(1u,char($token)), true);
         $token = TID_LEX_Operator;
         return true;
     }
@@ -172,9 +195,11 @@ A try to break down a scanned token input and take its first char as new input t
 | %ON_ERROR | **Parser**_.cpp_ | Implement the following policy method with valid mnemonics link:#reduction_mnemonics[`$p` `$P` `$c`] `$pos` `$message`
 [source,c++]
 void C_ParserPolicy::onError(
-     bux::LR1::C_Parser     &, 
-     const bux::C_SourcePos &pos, 
-     const std::string      &message) const
+     bux::LR1::C_Parser     &,
+     const bux::C_SourcePos &pos,
+     std::string_view       message) const
+
+ℹ️ The first parameter becomes `bux::GLR::C_Parser &` for a GLR parser. When `%ON_ERROR` is not defined, the generated method throws `std::runtime_error` out of `$pos` & `$message`.
 
 .Example 1
 [source,c++]
@@ -194,12 +219,14 @@ void C_ParserPolicy::onError(
 **Parser**_.h_ +
 *tokens.txt* | When defined, for every other known option _not defined_, say `%FOO`, and where output should be spared, output 
 [source,c++]
- // %FOO undefined (expanded here otherwise)
+ // Grammar %FOO undefined (expanded here otherwise)
 
 Read all 3 output files of link:../example/MinLang/[MinLang] to find exact locations of such comment lines for various known options.
 
 | %CONTEXT | **Parser**_.cpp_ +
-**Parser**_.h_ | Type of public member data `m_context` of the generated parser class. This becomes necessary when user needs more tailored controls within code blocks either for reduction or defined by some of these known options thru mnemonic link:#reduction_mnemonics[`$c`] 
+**Parser**_.h_ | Type of public member data `m_context` of the generated parser class. This becomes necessary when user needs more tailored controls within code blocks either for reduction or defined by some of these known options thru mnemonic link:#reduction_mnemonics[`$c`]
+
+ℹ️ An LR(1) parser constructs `m_context` from all arguments of its ctor. A GLR parser has no `m_context`. Its ctor takes a reference to the context instance owned by the caller instead, and `$c` still refers to it.
 
 | %IGNORE_KEYWORD_CASE | **Parser**_IdDef.h_ +
 *tokens.txt* | This option tells `parsergen` to treat keywords case-insensitively. Convenient when you define a case-insensitive language, e.g. `SQL`
@@ -207,68 +234,68 @@ Read all 3 output files of link:../example/MinLang/[MinLang] to find exact locat
 | %HEADERS_FOR_HEADER | **Parser**_.h_ | Output _before_ entering namespace scope of the target parser class:
 [source,c++]
 ----
- // %HEADERS_FOR_HEADER expanded BEGIN
+ // Grammar %HEADERS_FOR_HEADER begins
 ...(your code)...
- // %HEADERS_FOR_HEADER expanded END
+ // Grammar %HEADERS_FOR_HEADER ends
 ----
 
 | %PRECLASSDECL | **Parser**_.h_ | Output _within_ namespace scope of the target parser class and _before_ the class is defined:
 [source,c++]
 ----
- // %PRECLASSDECL expanded BEGIN
+ // Grammar %PRECLASSDECL begins
 ...(your code)...
- // %PRECLASSDECL expanded END
+ // Grammar %PRECLASSDECL ends
 ----
 
 | %INCLASSDECL | **Parser**_.h_ | Output _within_ the definition of target parser class and right _after_ the common members are declared:
 [source,c++]
 ----
- // %INCLASSDECL expanded BEGIN
+ // Grammar %INCLASSDECL begins
 ...(your code)...
- // %INCLASSDECL expanded END
+ // Grammar %INCLASSDECL ends
 ----
 ℹ️ If `%CONTEXT` is _not_ defined, the embedding block starts with *public* access; otherwise, the embedding block starts with *private* access. The starting access can be explicitly changed within to whichever access you want, of course.
 
 | %HEADERS_FOR_CPP | **Parser**_.cpp_ | Output _after_ the banner comment and _before_ any non-comment code:
 [source,c++]
 ----
- // %HEADERS_FOR_CPP expanded BEGIN
+ // Grammar %HEADERS_FOR_CPP begins
 ...(your code)...
- // %HEADERS_FOR_CPP expanded END
+ // Grammar %HEADERS_FOR_CPP ends
 ----
 
 | %LOCAL_CPP | **Parser**_.cpp_ | Output _within_ anonymous namespace scope and _between_ common `using namespace` declarations and in-module constant definitions:
 [source,c++]
 ----
- // %LOCAL_CPP expanded BEGIN
+ // Grammar %LOCAL_CPP begins
 ...(your code)...
- // %LOCAL_CPP expanded END
+ // Grammar %LOCAL_CPP ends
 ----
 
 | %SCOPED_CPP_HEAD | **Parser**_.cpp_ | Output _within_ namespace scope of the target parser class and _before_ ctor/method bodies of the class:
 [source,c++]
 ----
- // %SCOPED_CPP_HEAD expanded BEGIN
+ // Grammar %SCOPED_CPP_HEAD begins
 ...(your code)...
- // %SCOPED_CPP_HEAD expanded END
+ // Grammar %SCOPED_CPP_HEAD ends
 ----
 
 | %SCOPED_CPP_TAIL | **Parser**_.cpp_ | Output _within_ namespace scope of the target parser class and _after_ ctor/method bodies of the class:
 [source,c++]
 ----
- // %SCOPED_CPP_TAIL expanded BEGIN
+ // Grammar %SCOPED_CPP_TAIL begins
 ...(your code)...
- // %SCOPED_CPP_TAIL expanded END
+ // Grammar %SCOPED_CPP_TAIL ends
 ----
 
 | %SCANNEROPTION | *tokens.txt* | Output as the first part of *tokens.txt*
-| %EXTRA_TOKENS | *tokens.txt* | *\|*-separated token identifiers which again *\|* with `parsergen`-generated keywords & compound operators to for the final token definition for `scannergen`. The very last token is the mandated _initial state_ of the underlying https://en.wikipedia.org/wiki/Finite-state_machine[finite state machine].
+| %EXTRA_TOKENS | *tokens.txt* | *\|*-separated token identifiers which again *\|* with `parsergen`-generated keywords & compound operators to form the final token definition for `scannergen`. The very last token is the mandated _initial state_ of the underlying https://en.wikipedia.org/wiki/Finite-state_machine[finite state machine].
 
 ℹ️ Multiple `%EXTRA_TOKENS` are allowed. The result token will *\|*-concatenate all of them.
 
 .Input
 %EXTRA_TOKENS   [[dec_num\|hex_num\|identifier\|c_char\|c_str\|spaces]] +
-%EXTRA_TOKENS   [[bracketed\|c_comment\|line_comment]] +
+%EXTRA_TOKENS   [[bracketed\|c_comment\|cpp_comment]] +
 %EXTRA_TOKENS   [[LexSymbol\|Nonterminal\|CompoundSymbol]]
 
 .Output
@@ -279,10 +306,9 @@ _the_very_last_ = ...(generated keywords & compound operators)... \| dec_num\|he
 ----
 %HEADERS_FOR_CPP     [[
 #include "ParserIdDef.h"
-
- // %HEADERS_FOR_SCANNER_CPP expanded BEGIN
+ // Grammar %HEADERS_FOR_SCANNER_CPP begins
 #include "BracketBalance.h"
- // %HEADERS_FOR_SCANNER_CPP expanded END
+ // Grammar %HEADERS_FOR_SCANNER_CPP ends
 using namespace Main;
 ]]
 ----
@@ -290,10 +316,10 @@ using namespace Main;
 | %LOCALS_FOR_SCANNER_CPP | *tokens.txt* | Output as `%LOCAL_ACTION_DEFS` option value for `scannergen` like
 [source,c++]
 ----
-%LOCAL_ACTION_DEFS     [[
- // %LOCALS_FOR_SCANNER_CPP expanded BEGIN
+%LOCAL_ACTION_DEFS   [[
+ // Grammar %LOCALS_FOR_SCANNER_CPP begins
 ...(your code)...
- // %LOCALS_FOR_SCANNER_CPP expanded END
+ // Grammar %LOCALS_FOR_SCANNER_CPP ends
 ]]
 ----
 
@@ -411,9 +437,9 @@ From https://github.com/buck-yeh/JSON/blob/main/src/grammar.txt[grammar of JSON 
 <1> Awaken the target parser's error recovery. +
 If grammar token `$Error`, which has C\++ token id `TID_LEX_Error`, is not possibly produced by scanner, `$Error` appears in right halves of productions to indicate the context & position where the parsing goes wrong with C++ code annotations to issue parser logs and/or to make parsing move on (to catch more errors in one run); +
 Otherwise, simply assign the error token a new name, say +
-`%ERROR_TOKEN MyErr` +
-and thus we have token `$MyErr` and corresponding token id `TID_LEX_MyErr` to replace `$Error` and `TID_LEX_Error`. Use `$Error` ro represent real inputs like any other _normal_ tokens, e.g. `$Num`, `$Id`, ...
-<2> The current support to log parser messages in chronological order while counting them in 5 error levels, i.e. `LL_FATAL`, `LL_ERROR`, `LL_WARNING`, `LL_INFO`, `LL_VERBOSE`. The class is defined in https://github.com/buck-yeh/bux/blob/main/include/bux/ParserBase.h#L74-L106[ParserBase.h] (implicitly included by every generated parser header). Surely you can still have your own context class either deriving from `bux::C_ParserOStreamCount` or having it as a member data.
+`%ERROR_TOKEN \[[MyErr]]` +
+and thus we have token `$MyErr` and corresponding token id `TID_LEX_MyErr` to replace `$Error` and `TID_LEX_Error`. Use `$Error` to represent real inputs like any other _normal_ tokens, e.g. `$Num`, `$Id`, ...
+<2> The current support to log parser messages in chronological order while counting them in 6 log levels, i.e. `LL_FATAL`, `LL_ERROR`, `LL_WARNING`, `LL_INFO`, `LL_DEBUG`, `LL_VERBOSE`. The class is defined in https://github.com/buck-yeh/bux/blob/main/include/bux/ParserBase.h#L60-L92[ParserBase.h] (implicitly included by every generated parser header). Surely you can still have your own context class either deriving from `bux::C_ParserOStreamCount` or having it as a member data.
 <3> Implement policy method `onError()` by calling `bux::C_ParserOStreamCount::log()` 
 
 .Identify specific errors/warnings & log them
@@ -426,12 +452,12 @@ and thus we have token `$MyErr` and corresponding token id `TID_LEX_MyErr` to re
 <members> ::= <member>              [[
     json::object t;
     auto &src = bux::unlex<std::pair<std::string,json::value>>($1);
-    t.try_emplace(std::move(src.first), std::move(src.second));
+    t.emplace_back(std::move(src));
     $r = bux::createLex(std::move(t));
 ]]
-<members> ::= <members> , <member>  [[          // <2>       
+<members> ::= <members> , <member>  [[          // <2>
     auto &src = bux::unlex<std::pair<std::string,json::value>>($3);
-    bux::unlex<json::object>($1).try_emplace(std::move(src.first), std::move(src.second));
+    bux::unlex<json::object>($1).emplace_back(std::move(src));
     $r = $1;
 ]]
 <members> ::= <members> , $Error    [[          // <3>
@@ -494,7 +520,7 @@ and thus we have token `$MyErr` and corresponding token id `TID_LEX_MyErr` to re
 
     return bux::unlex<value>(parser.getFinalLex());;
 ----
-<1> Any _fatal_ or _error_ fails the parsing. IOW, parsing is ok with any number of _warning_, _info_, _verbose_ messages. But it is totally fine to have different criteria to be deemed ok with.
+<1> Any _fatal_ or _error_ fails the parsing. IOW, parsing is ok with any number of _warning_, _info_, _debug_, _verbose_ messages. But it is totally fine to have different criteria to be deemed ok with.
 
 === Parsing error/warning without `$Error`
 .Example 1
@@ -526,4 +552,40 @@ and thus we have token `$MyErr` and corresponding token id `TID_LEX_MyErr` to re
 <1> Extend JSON syntax by allowing default value *null* (and not issuing anything)
 
 == Generated files
-_(To be explained)_
+[%autowidth,cols="<.^a,<.^a"]
+|===
+^.^h| File ^.^h| Contents
+
+| **Parser**_IdDef.h_ | Token id constants shared by the parser and its scanner, unless link:#IDDEF_SOURCE[`%IDDEF_SOURCE`] takes over:
+
+- `TID_LEX_Foo` for every lexid `$Foo`
+- `TID_KEYWORD_foo` for every keyword `foo` used in productions (in upper case when `%IGNORE_KEYWORD_CASE` is defined)
+- `TID_LITERAL_3a3a3d` for every other literal of 2 chars or more used in productions, say `::=`, suffixed by hex codes of its chars
+
+ℹ️ A single-char literal, say `+`, needs no constant because the char code is the token id.
+
+| **Parser**_.h_ | The parser class, named by link:#6-parser-class-naming[the *class* line], with its context declared by `%CONTEXT`.
+
+| **Parser**_.cpp_ | Parsing tables, one function for each distinct piece of reduction code, and the parser policy implementing methods `onError()`, `changeToken()` ...etc.
+
+| *tokens.txt* | Token definitions to feed `scannergen`, in the following order:
+
+. Value of `%SCANNEROPTION`
+. One definition for each keyword and each literal of 2 chars or more used in productions. All of them are weighted `@+1` to outweigh competitors like `identifier`.
+. The very last token definition `+_the_very_last_+` which unions all definitions above and `%EXTRA_TOKENS`
+. Options `%HEADERS_FOR_CPP` & `%LOCAL_ACTION_DEFS` meant for `scannergen`
+|===
+
+=== LR(1) or GLR
+`parsergen` generates an LR(1) parser whenever it can. Only when some conflicts are left unresolved by link:#7-operator-precedence[operator precedence] does it print those conflicts (unless `%SUPPRESS_GLR_CONFLICTS` is defined) and generate a GLR parser instead. The differences seen by user code:
+
+[%autowidth,cols="<.^h,2*<.^a"]
+|===
+^.^h| ^.^h| LR(1) ^.^h| GLR
+
+| Base class | `bux::LR1::C_Parser` | `bux::GLR::C_Parser`
+| Context | Public member `m_context` | Owned by the caller and passed to ctor by reference
+| Result | `accepted()` & `getFinalLex()` | `eachAccepted()` visits every accepted result
+| Error recovery | By `%ERROR_TOKEN` | Not available
+| Example | link:../example/CalcInt/[CalcInt] | link:../example/BisonGLR/[BisonGLR]
+|===

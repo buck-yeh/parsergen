@@ -1,6 +1,6 @@
 - The `parsergen`/`scannergen` combo generates source code files of [LR1/GLR parser](https://en.wikipedia.org/wiki/LR_parser) & [scanner](https://en.wikipedia.org/wiki/Lexical_analysis#Scanner) from a set of annotated production rules, aka grammar.
 - Both `parsergen` & `scannergen` use the same combo (_i.e._ themselves) to re-generate their own parser & scanner, respectively, to evolve.
-- Building the generated code with [`-std=c++2a`](https://gcc.gnu.org/projects/cxx-status.html#cxx20) is required.
+- Building the generated code requires [`-std=c++23`](https://gcc.gnu.org/projects/cxx-status.html#cxx23) and library [`bux`](https://github.com/buck-yeh/bux) to link with.
 - 🧘 Most often you need *the combo*, but not always:
   - Sometimes reusing an existing scanner with another parser is feasible and cheaper. *([`%IDDEF_SOURCE`](ParserGen/README.adoc#IDDEF_SOURCE))*
   - Sometimes a standalone scanner suffices. (see [`CBrackets`](https://github.com/buck-yeh/CBrackets)) 
@@ -19,6 +19,7 @@
       * [Use the generated](#use-the-generated)
          * [Includes](#includes)
          * [Scanner|screener|parser piped to parse](#scannerscreenerparser-piped-to-parse)
+   * [Examples](#examples)
 
    *(Created by [gh-md-toc](https://github.com/ekalinin/github-markdown-toc))*
 
@@ -48,7 +49,7 @@
 
 ## from github in any of [Linux distros](https://distrowatch.com/)
 
-1. Make sure you have installed `cmake` `make` `gcc` `git`, or the likes.
+1. Make sure you have installed `cmake` (3.20 or newer) `make` `gcc` (14 or newer, for C++23 with `<print>`) `git`, or the likes.
 2. ~~~bash
    git clone https://github.com/buck-yeh/parsergen.git
    cd parsergen
@@ -57,7 +58,7 @@
    PSGEN_DIR="/full/path/to/current/dir"
    ~~~
 
-   *p.s.* You can install a tagged version by replacing `main` with [tag name](https://github.com/buck-yeh/parsergen/tags).
+   *p.s.* You can build a tagged version instead of branch `main` by adding `-b` [tag name](https://github.com/buck-yeh/parsergen/tags) to the `git clone` line.
 3. Three commands at your disposal:
    - `$PSGEN_DIR/ParserGen/grammarstrip` 
    - `$PSGEN_DIR/ParserGen/parsergen` 
@@ -101,7 +102,7 @@ lexid   Spaces // (1)
 ]]
 
 %EXTRA_TOKENS   [[dec_num|oct_num|hex_num|spaces]]
-//%SHOW_UNDEFINED
+%SHOW_UNDEFINED
 
 //
 //      Operator Precedence (3)
@@ -184,6 +185,8 @@ where
 
 ℹ️ `parsergen` will prompt `(y/n)` questions three times and `scannergen` will prompt twice.
 
+💡 Append flag `-a` to both commands to overwrite quietly, like [`example/CalcInt/reparse`](example/CalcInt/reparse) does.
+
 ~~~
 > ./reparse 
 About to parse 'grammar.txt' ...
@@ -257,3 +260,15 @@ if (!parser.accepted())
    ~~~
 
    An alternative way is to store the result in the user context instance thru "production code" instead of calling `parser.getFinalLex()`.
+
+# Examples
+
+All examples are built along with `parsergen` & `scannergen` when [built from github](#from-github-in-any-of-linux-distros). Each folder has its own `reparse` script to re-generate the parser & scanner.
+
+| Example | Executable | Parser | Highlight
+|:-------:|:----------:|:------:|----------
+| [`MinLang`](example/MinLang) | `minlang` | LR(1) | The minimal language. No production rule at all, and only the empty input is accepted.
+| [`CalcInt`](example/CalcInt) | `calci` | LR(1) | The integer calculator explained in [the quick guide](#a-quick-guide-to-parsergenscannergen-combo) above.
+| [`BisonGLR`](example/BisonGLR) | `bisonglr` | GLR | An ambiguous grammar taken from [Bison manual](https://www.gnu.org/software/bison/manual/html_node/Simple-GLR-Parsers.html). Every accepted result is visited by calling `parser.eachAccepted()`, in place of `parser.accepted()` & `parser.getFinalLex()` of an LR(1) parser.
+
+ℹ️ Choosing between LR(1) and GLR is not your job. `parsergen` generates a GLR parser only when the grammar has conflicts which operator precedence can't resolve, and prints those conflicts unless [`%SUPPRESS_GLR_CONFLICTS`](ParserGen/README.adoc#known-options) is defined.
